@@ -86,6 +86,12 @@ function sendError(res, status, code, message, extraHeaders = {}) {
   });
 }
 
+function deletePhotoFile(filename) {
+  if (!filename) return;
+  const fullPath = path.join(photosDir, path.basename(filename));
+  fs.unlink(fullPath, () => {});
+}
+
 function escapeHtml(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -271,6 +277,102 @@ app.patch('/items/:id', async (req, res, next) => {
   } catch (err) {
     return next(err);
   }
+});
+
+app.get('/items/:id/photo', async (req, res, next) => {
+  try {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) {
+      return sendError(res, 400, 'INVALID_ID', 'Ідентифікатор речі має бути додатним цілим числом');
+    }
+
+    const row = await db.oneOrNone(
+      `SELECT id, photo_filename, photo_mime
+       FROM items
+       WHERE id = $1`,
+      [id]
+    );
+
+    if (!row) {
+      return sendError(res, 404, 'NOT_FOUND', 'Річ із вказаним ідентифікатором не знайдено');
+    }
+
+    if (!row.photo_filename) {
+      return sendError(res, 404, 'PHOTO_NOT_FOUND', 'Для цієї речі фото ще не завантажене');
+    }
+
+    const filePath = path.join(photosDir, path.basename(row.photo_filename));
+    if (!fs.existsSync(filePath)) {
+      return sendError(res, 404, 'PHOTO_NOT_FOUND', 'Файл фото не знайдено на диску');
+    }
+
+    if (row.photo_mime) {
+      res.type(row.photo_mime);
+    }
+    return res.status(200).sendFile(filePath);
+  } catch (err) {
+    return next(err);
+  }
+});
+
+app.put('/items/:id/photo', async (req, res, next) => {
+  const id = parsePositiveIntId(req.params.id);
+  if (!id) {
+    return sendError(res, 400, 'INVALID_ID', 'Ідентифікатор речі має бути додатним цілим числом');
+  }
+
+  let existing;
+  try {
+    existing = await db.oneOrNone(
+      `SELECT id, photo_filename
+       FROM items
+       WHERE id = $1`,
+      [id]
+    );
+  } catch (err) {
+    return next(err);
+  }
+
+  if (!existing) {
+    return sendError(res, 404, 'NOT_FOUND', 'Річ із вказаним ідентифікатором не знайдено');
+  }
+
+  upload.single('photo')(req, res, async (err) => {
+    if (err) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return sendError(res, 400, 'FILE_TOO_LARGE', 'Файл перевищує максимально допустимий розмір');
+      }
+      if (err.statusCode === 400) {
+        return sendError(res, 400, err.code || 'INVALID_FILE', err.message);
+      }
+      return next(err);
+    }
+
+    if (!req.file) {
+      return sendError(res, 400, 'VALIDATION_ERROR', "Файл 'photo' є обов'язковим");
+    }
+
+    try {
+      const updated = await db.one(
+        `UPDATE items
+         SET photo_filename = $1, photo_mime = $2, updated_at = NOW()
+         WHERE id = $3
+         RETURNING id, name, description, photo_filename, photo_mime, created_at, updated_at`,
+        [req.file.filename, req.file.mimetype, id]
+      );
+
+      if (existing.photo_filename && existing.photo_filename !== req.file.filename) {
+        deletePhotoFile(existing.photo_filename);
+      }
+
+      return res.status(200).json(formatItem(updated));
+    } catch (dbErr) {
+      if (req.file && req.file.path) {
+        fs.unlink(req.file.path, () => {});
+      }
+      return next(dbErr);
+    }
+  });
 });
 
 app.use((err, req, res, next) => {
