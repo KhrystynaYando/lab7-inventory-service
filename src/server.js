@@ -375,6 +375,31 @@ app.put('/items/:id/photo', async (req, res, next) => {
   });
 });
 
+app.delete('/items/:id', async (req, res, next) => {
+  try {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) {
+      return sendError(res, 400, 'INVALID_ID', 'Ідентифікатор речі має бути додатним цілим числом');
+    }
+
+    const deleted = await db.oneOrNone(
+      `DELETE FROM items
+       WHERE id = $1
+       RETURNING id, photo_filename`,
+      [id]
+    );
+
+    if (!deleted) {
+      return sendError(res, 404, 'NOT_FOUND', 'Річ із вказаним ідентифікатором не знайдено');
+    }
+
+    deletePhotoFile(deleted.photo_filename);
+    return res.status(204).end();
+  } catch (err) {
+    return next(err);
+  }
+});
+
 app.use((err, req, res, next) => {
   console.error(err);
   return sendError(res, 500, 'INTERNAL_ERROR', 'Internal server error');
