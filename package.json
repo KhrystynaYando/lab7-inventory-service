@@ -1,0 +1,22 @@
+{
+  "name": "inventory-service-lab7",
+  "version": "1.0.0",
+  "description": "Inventory service on Express.js 5, PostgreSQL, and Docker",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "nodemon -L --inspect=0.0.0.0:9229 src/server.js --host 0.0.0.0 --port 8000 --photos-dir /app/data/photos"
+  },
+  "dependencies": {
+    "commander": "^12.1.0",
+    "dotenv": "^16.4.7",
+    "express": "^5.1.0",
+    "multer": "^1.4.5-lts.1",
+    "pg-promise": "^11.11.0",
+    "swagger-ui-express": "^5.0.1",
+    "yaml": "^2.7.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.9"
+  }
+}
