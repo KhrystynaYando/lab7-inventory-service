@@ -1,0 +1,472 @@
+openapi: 3.1.0
+info:
+  title: Inventory Service API
+  version: 1.0.0
+  description: API сервісу інвентаризації речей (Лабораторна робота № 7)
+servers:
+  - url: http://localhost:8000
+    description: Локальний сервер у Docker
+paths:
+  /health:
+    get:
+      summary: Перевірка стану сервісу та з'єднання з БД
+      responses:
+        '200':
+          description: Сервіс і БД працюють
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: ok
+        '500':
+          description: Внутрішня помилка сервера
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /forms/register:
+    get:
+      summary: Отримати HTML-форму реєстрації речі
+      responses:
+        '200':
+          description: HTML-сторінка форми реєстрації
+          content:
+            text/html:
+              schema:
+                type: string
+        '405':
+          description: Метод не підтримується
+          headers:
+            Allow:
+              schema:
+                type: string
+                example: GET
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /forms/search:
+    get:
+      summary: Отримати HTML-форму пошуку речі за ID
+      responses:
+        '200':
+          description: HTML-сторінка форми пошуку
+          content:
+            text/html:
+              schema:
+                type: string
+        '405':
+          description: Метод не підтримується
+          headers:
+            Allow:
+              schema:
+                type: string
+                example: GET
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /items/search:
+    get:
+      summary: Знайти річ за ідентифікатором (результат у HTML)
+      parameters:
+        - name: id
+          in: query
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: includePhoto
+          in: query
+          required: false
+          schema:
+            type: string
+            example: "on"
+      responses:
+        '200':
+          description: HTML-сторінка з результатом пошуку
+          content:
+            text/html:
+              schema:
+                type: string
+        '400':
+          description: Некоректний ID
+          content:
+            text/html:
+              schema:
+                type: string
+        '404':
+          description: Річ не знайдено
+          content:
+            text/html:
+              schema:
+                type: string
+        '405':
+          description: Метод не підтримується
+          headers:
+            Allow:
+              schema:
+                type: string
+                example: GET
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /items:
+    get:
+      summary: Отримати перелік усіх речей
+      responses:
+        '200':
+          description: Перелік речей
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Item'
+        '405':
+          description: Метод не підтримується
+          headers:
+            Allow:
+              schema:
+                type: string
+                example: GET, POST
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      summary: Зареєструвати нову річ
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+                photo:
+                  type: string
+                  format: binary
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+      responses:
+        '201':
+          description: Річ створено
+          headers:
+            Location:
+              schema:
+                type: string
+                example: /items/1
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+            text/html:
+              schema:
+                type: string
+        '400':
+          description: Помилка валідації або файлу
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '405':
+          description: Метод не підтримується
+          headers:
+            Allow:
+              schema:
+                type: string
+                example: GET, POST
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /items/{id}:
+    get:
+      summary: Отримати інформацію про одну річ
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Інформація про річ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+        '400':
+          description: Некоректний ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Річ не знайдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '405':
+          description: Метод не підтримується
+          headers:
+            Allow:
+              schema:
+                type: string
+                example: GET, PATCH, DELETE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    patch:
+      summary: Змінити назву та/або опис речі
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                name:
+                  type: string
+                description:
+                  type: string
+      responses:
+        '200':
+          description: Оновлена річ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+        '400':
+          description: Некоректний ID або дані
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Річ не знайдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '405':
+          description: Метод не підтримується
+          headers:
+            Allow:
+              schema:
+                type: string
+                example: GET, PATCH, DELETE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      summary: Видалити річ з обліку
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '204':
+          description: Річ видалено
+        '400':
+          description: Некоректний ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Річ не знайдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '405':
+          description: Метод не підтримується
+          headers:
+            Allow:
+              schema:
+                type: string
+                example: GET, PATCH, DELETE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /items/{id}/photo:
+    get:
+      summary: Отримати фото речі як зображення
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Зображення речі
+          content:
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+            image/gif:
+              schema:
+                type: string
+                format: binary
+        '400':
+          description: Некоректний ID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Річ або фото не знайдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '405':
+          description: Метод не підтримується
+          headers:
+            Allow:
+              schema:
+                type: string
+                example: GET, PUT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    put:
+      summary: Замінити фото речі
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [photo]
+              properties:
+                photo:
+                  type: string
+                  format: binary
+      responses:
+        '200':
+          description: Фото замінено, оновлена річ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Item'
+        '400':
+          description: Некоректний ID або файл
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Річ не знайдено
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '405':
+          description: Метод не підтримується
+          headers:
+            Allow:
+              schema:
+                type: string
+                example: GET, PUT
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  schemas:
+    Item:
+      type: object
+      required: [id, name, description, photoUrl, createdAt, updatedAt]
+      properties:
+        id:
+          type: integer
+          example: 1
+        name:
+          type: string
+          example: Ноутбук Dell Latitude
+        description:
+          type: string
+          example: Кабінет 204, інв. № 102
+        photoUrl:
+          type: ["string", "null"]
+          example: /items/1/photo
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              example: NOT_FOUND
+            message:
+              type: string
+              example: Річ із вказаним ідентифікатором не знайдено

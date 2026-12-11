@@ -6,6 +6,8 @@ const { Command } = require('commander');
 const express = require('express');
 const multer = require('multer');
 const pgp = require('pg-promise')();
+const YAML = require('yaml');
+const swaggerUi = require('swagger-ui-express');
 
 const program = new Command();
 program
@@ -32,6 +34,9 @@ const db = pgp({
   user: process.env.DB_USER,
   password: process.env.DB_PASSWORD,
 });
+
+const openApiPath = path.join(__dirname, '..', 'openapi.yaml');
+const openApiSpec = YAML.parse(fs.readFileSync(openApiPath, 'utf8'));
 
 const ALLOWED_MIME_TO_EXT = {
   'image/jpeg': '.jpg',
@@ -100,7 +105,7 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
-function renderSearchResultPage({ statusCode, title, message, item, includePhoto }) {
+function renderSearchResultPage({ title, message, item, includePhoto }) {
   const photoBlock = includePhoto
     ? item && item.photoUrl
       ? `<p><strong>Посилання на фото:</strong> <a href="${escapeHtml(item.photoUrl)}">${escapeHtml(item.photoUrl)}</a></p>
@@ -133,6 +138,8 @@ const app = express();
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 
+app.use('/docs', swaggerUi.serve, swaggerUi.setup(openApiSpec));
+
 app.get('/health', async (req, res, next) => {
   try {
     await db.one('SELECT 1 AS ok');
@@ -146,8 +153,20 @@ app.get('/forms/register', (req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'register.html'));
 });
 
+app.all('/forms/register', (req, res) => {
+  return sendError(res, 405, 'METHOD_NOT_ALLOWED', 'Метод не підтримується для цього шляху', {
+    Allow: 'GET',
+  });
+});
+
 app.get('/forms/search', (req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'search.html'));
+});
+
+app.all('/forms/search', (req, res) => {
+  return sendError(res, 405, 'METHOD_NOT_ALLOWED', 'Метод не підтримується для цього шляху', {
+    Allow: 'GET',
+  });
 });
 
 app.get('/items/search', async (req, res, next) => {
@@ -161,7 +180,6 @@ app.get('/items/search', async (req, res, next) => {
     if (!id) {
       return res.status(400).send(
         renderSearchResultPage({
-          statusCode: 400,
           title: 'Некоректний запит',
           message: 'Вкажіть коректний числовий ідентифікатор речі (додатне ціле число).',
           item: null,
@@ -180,7 +198,6 @@ app.get('/items/search', async (req, res, next) => {
     if (!row) {
       return res.status(404).send(
         renderSearchResultPage({
-          statusCode: 404,
           title: 'Річ не знайдено',
           message: `Річ із ID ${id} відсутня в базі даних.`,
           item: null,
@@ -192,7 +209,6 @@ app.get('/items/search', async (req, res, next) => {
     const formatted = formatItem(row);
     return res.status(200).send(
       renderSearchResultPage({
-        statusCode: 200,
         title: 'Результат пошуку',
         message: '',
         item: formatted,
@@ -202,6 +218,12 @@ app.get('/items/search', async (req, res, next) => {
   } catch (err) {
     return next(err);
   }
+});
+
+app.all('/items/search', (req, res) => {
+  return sendError(res, 405, 'METHOD_NOT_ALLOWED', 'Метод не підтримується для цього шляху', {
+    Allow: 'GET',
+  });
 });
 
 app.post('/items', (req, res, next) => {
@@ -281,89 +303,10 @@ app.get('/items', async (req, res, next) => {
   }
 });
 
-app.get('/items/:id', async (req, res, next) => {
-  try {
-    const id = parsePositiveIntId(req.params.id);
-    if (!id) {
-      return sendError(res, 400, 'INVALID_ID', 'Ідентифікатор речі має бути додатним цілим числом');
-    }
-
-    const row = await db.oneOrNone(
-      `SELECT id, name, description, photo_filename, photo_mime, created_at, updated_at
-       FROM items
-       WHERE id = $1`,
-      [id]
-    );
-
-    if (!row) {
-      return sendError(res, 404, 'NOT_FOUND', 'Річ із вказаним ідентифікатором не знайдено');
-    }
-
-    return res.status(200).json(formatItem(row));
-  } catch (err) {
-    return next(err);
-  }
-});
-
-app.patch('/items/:id', async (req, res, next) => {
-  try {
-    const id = parsePositiveIntId(req.params.id);
-    if (!id) {
-      return sendError(res, 400, 'INVALID_ID', 'Ідентифікатор речі має бути додатним цілим числом');
-    }
-
-    const existing = await db.oneOrNone(
-      `SELECT id, name, description, photo_filename, photo_mime, created_at, updated_at
-       FROM items
-       WHERE id = $1`,
-      [id]
-    );
-
-    if (!existing) {
-      return sendError(res, 404, 'NOT_FOUND', 'Річ із вказаним ідентифікатором не знайдено');
-    }
-
-    const body = req.body || {};
-    const hasName = Object.prototype.hasOwnProperty.call(body, 'name');
-    const hasDescription = Object.prototype.hasOwnProperty.call(body, 'description');
-
-    if (!hasName && !hasDescription) {
-      return sendError(
-        res,
-        400,
-        'VALIDATION_ERROR',
-        "Передайте принаймні одне поле для оновлення: 'name' або 'description'"
-      );
-    }
-
-    let nextName = existing.name;
-    if (hasName) {
-      if (typeof body.name !== 'string' || !body.name.trim()) {
-        return sendError(res, 400, 'VALIDATION_ERROR', "Поле 'name' не може бути порожнім");
-      }
-      nextName = body.name.trim();
-    }
-
-    let nextDescription = existing.description;
-    if (hasDescription) {
-      if (typeof body.description !== 'string') {
-        return sendError(res, 400, 'VALIDATION_ERROR', "Поле 'description' має бути рядком");
-      }
-      nextDescription = body.description.trim();
-    }
-
-    const updated = await db.one(
-      `UPDATE items
-       SET name = $1, description = $2, updated_at = NOW()
-       WHERE id = $3
-       RETURNING id, name, description, photo_filename, photo_mime, created_at, updated_at`,
-      [nextName, nextDescription, id]
-    );
-
-    return res.status(200).json(formatItem(updated));
-  } catch (err) {
-    return next(err);
-  }
+app.all('/items', (req, res) => {
+  return sendError(res, 405, 'METHOD_NOT_ALLOWED', 'Метод не підтримується для цього шляху', {
+    Allow: 'GET, POST',
+  });
 });
 
 app.get('/items/:id/photo', async (req, res, next) => {
@@ -462,6 +405,97 @@ app.put('/items/:id/photo', async (req, res, next) => {
   });
 });
 
+app.all('/items/:id/photo', (req, res) => {
+  return sendError(res, 405, 'METHOD_NOT_ALLOWED', 'Метод не підтримується для цього шляху', {
+    Allow: 'GET, PUT',
+  });
+});
+
+app.get('/items/:id', async (req, res, next) => {
+  try {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) {
+      return sendError(res, 400, 'INVALID_ID', 'Ідентифікатор речі має бути додатним цілим числом');
+    }
+
+    const row = await db.oneOrNone(
+      `SELECT id, name, description, photo_filename, photo_mime, created_at, updated_at
+       FROM items
+       WHERE id = $1`,
+      [id]
+    );
+
+    if (!row) {
+      return sendError(res, 404, 'NOT_FOUND', 'Річ із вказаним ідентифікатором не знайдено');
+    }
+
+    return res.status(200).json(formatItem(row));
+  } catch (err) {
+    return next(err);
+  }
+});
+
+app.patch('/items/:id', async (req, res, next) => {
+  try {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) {
+      return sendError(res, 400, 'INVALID_ID', 'Ідентифікатор речі має бути додатним цілим числом');
+    }
+
+    const existing = await db.oneOrNone(
+      `SELECT id, name, description, photo_filename, photo_mime, created_at, updated_at
+       FROM items
+       WHERE id = $1`,
+      [id]
+    );
+
+    if (!existing) {
+      return sendError(res, 404, 'NOT_FOUND', 'Річ із вказаним ідентифікатором не знайдено');
+    }
+
+    const body = req.body || {};
+    const hasName = Object.prototype.hasOwnProperty.call(body, 'name');
+    const hasDescription = Object.prototype.hasOwnProperty.call(body, 'description');
+
+    if (!hasName && !hasDescription) {
+      return sendError(
+        res,
+        400,
+        'VALIDATION_ERROR',
+        "Передайте принаймні одне поле для оновлення: 'name' або 'description'"
+      );
+    }
+
+    let nextName = existing.name;
+    if (hasName) {
+      if (typeof body.name !== 'string' || !body.name.trim()) {
+        return sendError(res, 400, 'VALIDATION_ERROR', "Поле 'name' не може бути порожнім");
+      }
+      nextName = body.name.trim();
+    }
+
+    let nextDescription = existing.description;
+    if (hasDescription) {
+      if (typeof body.description !== 'string') {
+        return sendError(res, 400, 'VALIDATION_ERROR', "Поле 'description' має бути рядком");
+      }
+      nextDescription = body.description.trim();
+    }
+
+    const updated = await db.one(
+      `UPDATE items
+       SET name = $1, description = $2, updated_at = NOW()
+       WHERE id = $3
+       RETURNING id, name, description, photo_filename, photo_mime, created_at, updated_at`,
+      [nextName, nextDescription, id]
+    );
+
+    return res.status(200).json(formatItem(updated));
+  } catch (err) {
+    return next(err);
+  }
+});
+
 app.delete('/items/:id', async (req, res, next) => {
   try {
     const id = parsePositiveIntId(req.params.id);
@@ -485,6 +519,16 @@ app.delete('/items/:id', async (req, res, next) => {
   } catch (err) {
     return next(err);
   }
+});
+
+app.all('/items/:id', (req, res) => {
+  return sendError(res, 405, 'METHOD_NOT_ALLOWED', 'Метод не підтримується для цього шляху', {
+    Allow: 'GET, PATCH, DELETE',
+  });
+});
+
+app.use((req, res) => {
+  return sendError(res, 404, 'NOT_FOUND', 'Ресурс не знайдено');
 });
 
 app.use((err, req, res, next) => {
