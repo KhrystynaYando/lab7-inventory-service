@@ -62,6 +62,12 @@ const upload = multer({
   },
 });
 
+function parsePositiveIntId(rawId) {
+  if (!/^\d+$/.test(String(rawId ?? ''))) return null;
+  const num = Number(rawId);
+  return Number.isSafeInteger(num) && num > 0 ? num : null;
+}
+
 function formatItem(row) {
   return {
     id: row.id,
@@ -167,6 +173,43 @@ app.post('/items', (req, res, next) => {
       return next(dbErr);
     }
   });
+});
+
+app.get('/items', async (req, res, next) => {
+  try {
+    const rows = await db.any(
+      `SELECT id, name, description, photo_filename, photo_mime, created_at, updated_at
+       FROM items
+       ORDER BY id ASC`
+    );
+    return res.status(200).json(rows.map(formatItem));
+  } catch (err) {
+    return next(err);
+  }
+});
+
+app.get('/items/:id', async (req, res, next) => {
+  try {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) {
+      return sendError(res, 400, 'INVALID_ID', 'Ідентифікатор речі має бути додатним цілим числом');
+    }
+
+    const row = await db.oneOrNone(
+      `SELECT id, name, description, photo_filename, photo_mime, created_at, updated_at
+       FROM items
+       WHERE id = $1`,
+      [id]
+    );
+
+    if (!row) {
+      return sendError(res, 404, 'NOT_FOUND', 'Річ із вказаним ідентифікатором не знайдено');
+    }
+
+    return res.status(200).json(formatItem(row));
+  } catch (err) {
+    return next(err);
+  }
 });
 
 app.use((err, req, res, next) => {
