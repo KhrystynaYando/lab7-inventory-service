@@ -100,6 +100,35 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
+function renderSearchResultPage({ statusCode, title, message, item, includePhoto }) {
+  const photoBlock = includePhoto
+    ? item && item.photoUrl
+      ? `<p><strong>Посилання на фото:</strong> <a href="${escapeHtml(item.photoUrl)}">${escapeHtml(item.photoUrl)}</a></p>
+         <p><img src="${escapeHtml(item.photoUrl)}" alt="Фото речі" style="max-width: 300px;" /></p>`
+      : '<p><strong>Посилання на фото:</strong> фото для цієї речі відсутнє</p>'
+    : '';
+
+  const itemBlock = item
+    ? `<p><strong>ID:</strong> ${item.id}</p>
+       <p><strong>Назва:</strong> ${escapeHtml(item.name)}</p>
+       <p><strong>Опис:</strong> ${escapeHtml(item.description)}</p>
+       ${photoBlock}`
+    : `<p>${escapeHtml(message)}</p>`;
+
+  return `<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(title)}</title>
+</head>
+<body>
+  <h1>${escapeHtml(title)}</h1>
+  ${itemBlock}
+  <p><a href="/forms/search">Новий пошук</a> | <a href="/forms/register">Реєстрація речі</a></p>
+</body>
+</html>`;
+}
+
 const app = express();
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
@@ -115,6 +144,64 @@ app.get('/health', async (req, res, next) => {
 
 app.get('/forms/register', (req, res) => {
   res.sendFile(path.join(__dirname, '..', 'public', 'register.html'));
+});
+
+app.get('/forms/search', (req, res) => {
+  res.sendFile(path.join(__dirname, '..', 'public', 'search.html'));
+});
+
+app.get('/items/search', async (req, res, next) => {
+  try {
+    const rawId = req.query.id;
+    const includePhotoRaw = req.query.includePhoto;
+    const includePhoto =
+      includePhotoRaw === 'on' || includePhotoRaw === '1' || includePhotoRaw === 'true';
+
+    const id = parsePositiveIntId(rawId);
+    if (!id) {
+      return res.status(400).send(
+        renderSearchResultPage({
+          statusCode: 400,
+          title: 'Некоректний запит',
+          message: 'Вкажіть коректний числовий ідентифікатор речі (додатне ціле число).',
+          item: null,
+          includePhoto: false,
+        })
+      );
+    }
+
+    const row = await db.oneOrNone(
+      `SELECT id, name, description, photo_filename, photo_mime, created_at, updated_at
+       FROM items
+       WHERE id = $1`,
+      [id]
+    );
+
+    if (!row) {
+      return res.status(404).send(
+        renderSearchResultPage({
+          statusCode: 404,
+          title: 'Річ не знайдено',
+          message: `Річ із ID ${id} відсутня в базі даних.`,
+          item: null,
+          includePhoto: false,
+        })
+      );
+    }
+
+    const formatted = formatItem(row);
+    return res.status(200).send(
+      renderSearchResultPage({
+        statusCode: 200,
+        title: 'Результат пошуку',
+        message: '',
+        item: formatted,
+        includePhoto,
+      })
+    );
+  } catch (err) {
+    return next(err);
+  }
 });
 
 app.post('/items', (req, res, next) => {

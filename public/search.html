@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <title>Пошук речі за ID — Інвентаризація</title>
+</head>
+<body>
+  <h1>Пошук речі за ідентифікатором</h1>
+  <form action="/items/search" method="GET">
+    <div>
+      <label for="id">Ідентифікатор речі (ID):</label><br />
+      <input type="number" id="id" name="id" min="1" required />
+    </div>
+    <br />
+    <div>
+      <label>
+        <input type="checkbox" id="includePhoto" name="includePhoto" value="on" />
+        Додати посилання на фото до результату
+      </label>
+    </div>
+    <br />
+    <button type="submit">Знайти</button>
+  </form>
+  <p><a href="/forms/register">Перейти до форми реєстрації</a></p>
+</body>
+</html>
