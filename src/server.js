@@ -212,6 +212,67 @@ app.get('/items/:id', async (req, res, next) => {
   }
 });
 
+app.patch('/items/:id', async (req, res, next) => {
+  try {
+    const id = parsePositiveIntId(req.params.id);
+    if (!id) {
+      return sendError(res, 400, 'INVALID_ID', 'Ідентифікатор речі має бути додатним цілим числом');
+    }
+
+    const existing = await db.oneOrNone(
+      `SELECT id, name, description, photo_filename, photo_mime, created_at, updated_at
+       FROM items
+       WHERE id = $1`,
+      [id]
+    );
+
+    if (!existing) {
+      return sendError(res, 404, 'NOT_FOUND', 'Річ із вказаним ідентифікатором не знайдено');
+    }
+
+    const body = req.body || {};
+    const hasName = Object.prototype.hasOwnProperty.call(body, 'name');
+    const hasDescription = Object.prototype.hasOwnProperty.call(body, 'description');
+
+    if (!hasName && !hasDescription) {
+      return sendError(
+        res,
+        400,
+        'VALIDATION_ERROR',
+        "Передайте принаймні одне поле для оновлення: 'name' або 'description'"
+      );
+    }
+
+    let nextName = existing.name;
+    if (hasName) {
+      if (typeof body.name !== 'string' || !body.name.trim()) {
+        return sendError(res, 400, 'VALIDATION_ERROR', "Поле 'name' не може бути порожнім");
+      }
+      nextName = body.name.trim();
+    }
+
+    let nextDescription = existing.description;
+    if (hasDescription) {
+      if (typeof body.description !== 'string') {
+        return sendError(res, 400, 'VALIDATION_ERROR', "Поле 'description' має бути рядком");
+      }
+      nextDescription = body.description.trim();
+    }
+
+    const updated = await db.one(
+      `UPDATE items
+       SET name = $1, description = $2, updated_at = NOW()
+       WHERE id = $3
+       RETURNING id, name, description, photo_filename, photo_mime, created_at, updated_at`,
+      [nextName, nextDescription, id]
+    );
+
+    return res.status(200).json(formatItem(updated));
+  } catch (err) {
+    return next(err);
+  }
+});
+
 app.use((err, req, res, next) => {
   console.error(err);
   return sendError(res, 500, 'INTERNAL_ERROR', 'Internal server error');
