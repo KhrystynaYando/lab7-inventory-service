@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <title>Реєстрація речі — Інвентаризація</title>
+</head>
+<body>
+  <h1>Реєстрація нової речі</h1>
+  <form action="/items" method="POST" enctype="multipart/form-data">
+    <div>
+      <label for="name">Назва (обов'язково):</label><br />
+      <input type="text" id="name" name="name" required />
+    </div>
+    <br />
+    <div>
+      <label for="description">Опис:</label><br />
+      <textarea id="description" name="description" rows="4" cols="40"></textarea>
+    </div>
+    <br />
+    <div>
+      <label for="photo">Фото речі:</label><br />
+      <input type="file" id="photo" name="photo" accept="image/*" />
+    </div>
+    <br />
+    <button type="submit">Зареєструвати</button>
+  </form>
+</body>
+</html>

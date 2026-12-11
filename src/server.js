@@ -1,8 +1,10 @@
 require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const { Command } = require('commander');
 const express = require('express');
+const multer = require('multer');
 const pgp = require('pg-promise')();
 
 const program = new Command();
@@ -31,6 +33,61 @@ const db = pgp({
   password: process.env.DB_PASSWORD,
 });
 
+const ALLOWED_MIME_TO_EXT = {
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+};
+
+const storage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, photosDir),
+  filename: (req, file, cb) => {
+    const ext = ALLOWED_MIME_TO_EXT[file.mimetype] || '.bin';
+    cb(null, `${Date.now()}-${crypto.randomUUID()}${ext}`);
+  },
+});
+
+const upload = multer({
+  storage,
+  limits: { fileSize: 10 * 1024 * 1024 }, // 10 МБ
+  fileFilter: (req, file, cb) => {
+    if (!ALLOWED_MIME_TO_EXT[file.mimetype]) {
+      const err = new Error('Дозволені лише зображення (JPEG, PNG, WEBP, GIF)');
+      err.statusCode = 400;
+      err.code = 'INVALID_FILE_TYPE';
+      return cb(err);
+    }
+    cb(null, true);
+  },
+});
+
+function formatItem(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    photoUrl: row.photo_filename ? `/items/${row.id}/photo` : null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function sendError(res, status, code, message, extraHeaders = {}) {
+  Object.entries(extraHeaders).forEach(([k, v]) => res.set(k, v));
+  return res.status(status).json({
+    error: { code, message },
+  });
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 const app = express();
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
@@ -44,11 +101,77 @@ app.get('/health', async (req, res, next) => {
   }
 });
 
+app.get('/forms/register', (req, res) => {
+  res.sendFile(path.join(__dirname, '..', 'public', 'register.html'));
+});
+
+app.post('/items', (req, res, next) => {
+  upload.single('photo')(req, res, async (err) => {
+    if (err) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return sendError(res, 400, 'FILE_TOO_LARGE', 'Файл перевищує максимально допустимий розмір');
+      }
+      if (err.statusCode === 400) {
+        return sendError(res, 400, err.code || 'INVALID_FILE', err.message);
+      }
+      return next(err);
+    }
+
+    const cleanupUploadedFile = () => {
+      if (req.file && req.file.path) {
+        fs.unlink(req.file.path, () => {});
+      }
+    };
+
+    try {
+      const rawName = req.body && typeof req.body.name === 'string' ? req.body.name.trim() : '';
+      const rawDescription =
+        req.body && typeof req.body.description === 'string' ? req.body.description.trim() : '';
+
+      if (!rawName) {
+        cleanupUploadedFile();
+        return sendError(res, 400, 'VALIDATION_ERROR', "Поле 'name' є обов'язковим");
+      }
+
+      const photoFilename = req.file ? req.file.filename : null;
+      const photoMime = req.file ? req.file.mimetype : null;
+
+      const created = await db.one(
+        `INSERT INTO items (name, description, photo_filename, photo_mime)
+         VALUES ($1, $2, $3, $4)
+         RETURNING id, name, description, photo_filename, photo_mime, created_at, updated_at`,
+        [rawName, rawDescription, photoFilename, photoMime]
+      );
+
+      const formatted = formatItem(created);
+      res.set('Location', `/items/${formatted.id}`);
+
+      if (req.accepts(['html', 'json']) === 'html' && req.is('multipart/form-data')) {
+        return res.status(201).send(`<!DOCTYPE html>
+<html lang="uk">
+<head><meta charset="UTF-8" /><title>Річ зареєстровано</title></head>
+<body>
+  <h1>Річ успішно зареєстровано</h1>
+  <p><strong>ID:</strong> ${formatted.id}</p>
+  <p><strong>Назва:</strong> ${escapeHtml(formatted.name)}</p>
+  <p><strong>Опис:</strong> ${escapeHtml(formatted.description)}</p>
+  ${formatted.photoUrl ? `<p><a href="${formatted.photoUrl}">Переглянути фото</a></p>` : '<p>Фото не додано</p>'}
+  <p><a href="/forms/register">Зареєструвати ще одну річ</a> | <a href="/forms/search">Пошук за ID</a></p>
+</body>
+</html>`);
+      }
+
+      return res.status(201).json(formatted);
+    } catch (dbErr) {
+      cleanupUploadedFile();
+      return next(dbErr);
+    }
+  });
+});
+
 app.use((err, req, res, next) => {
   console.error(err);
-  res.status(500).json({
-    error: { code: 'INTERNAL_ERROR', message: 'Internal server error' },
-  });
+  return sendError(res, 500, 'INTERNAL_ERROR', 'Internal server error');
 });
 
 app.listen(port, opts.host, () => {
